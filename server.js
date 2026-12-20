@@ -46,8 +46,9 @@ async function init() {
     CREATE TABLE IF NOT EXISTS visitors (
       id UUID PRIMARY KEY, spins INTEGER NOT NULL DEFAULT 0,
       current_gift_id INTEGER REFERENCES gifts(id), claimed BOOLEAN NOT NULL DEFAULT FALSE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), registered_name TEXT
     );
+    ALTER TABLE visitors ADD COLUMN IF NOT EXISTS registered_name TEXT;
     CREATE TABLE IF NOT EXISTS spin_history (
       id BIGSERIAL PRIMARY KEY, visitor_id UUID NOT NULL REFERENCES visitors(id),
       gift_id INTEGER NOT NULL REFERENCES gifts(id), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -77,6 +78,10 @@ async function init() {
     "UPDATE gifts SET title=$1, description=$2, price=$3, emoji=$4 WHERE title=$5",
     ["Набор полотенец для кухни", "Практичный и красивый набор для уютной кухни.", 900, "🧺", "Баночка вкусного мёда"]
   );
+  await pool.query(
+    "INSERT INTO gifts(title,description,price,emoji) SELECT $1,$2,$3,$4 WHERE NOT EXISTS (SELECT 1 FROM gifts WHERE title=$1)",
+    ["Винил советской эстрады", "Особенный музыкальный подарок — пластинка с советской эстрадой.", 1500, "💿"]
+  );
 }
 
 function validVisitorId(id) {
@@ -93,6 +98,47 @@ app.get("/api/gifts", async (_req, res) => {
   res.json(result.rows);
 });
 
+function isTonyaName(name) {
+  const normalized = String(name || "").trim().toLocaleLowerCase("ru-RU").replace(/ё/g, "е");
+  return normalized === "тоня" || normalized === "антонина";
+}
+
+app.post("/api/register", async (req, res) => {
+  const { visitorId, name } = req.body || {};
+  const cleanName = typeof name === "string" ? name.trim().replace(/\\s+/g, " ").slice(0, 60) : "";
+  if (!validVisitorId(visitorId) || cleanName.length < 2) {
+    return res.status(400).json({ error: "Укажи имя (не менее двух символов)." });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO visitors(id) VALUES($1) ON CONFLICT(id) DO NOTHING", [visitorId]);
+    const v = await client.query("SELECT registered_name FROM visitors WHERE id=$1 FOR UPDATE", [visitorId]);
+    if (v.rows[0].registered_name) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "На этом устройстве участник уже зарегистрирован как " + v.rows[0].registered_name + "." });
+    }
+    if (isTonyaName(cleanName)) {
+      await client.query("SELECT pg_advisory_xact_lock(728194)");
+      const existing = await client.query(
+        "SELECT id FROM visitors WHERE id<>$1 AND lower(replace(registered_name,'ё','е')) IN ('тоня','антонина') LIMIT 1",
+        [visitorId]
+      );
+      if (existing.rows.length) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ error: "Особенный участник Тоня / Антонина уже зарегистрирован." });
+      }
+    }
+    await client.query("UPDATE visitors SET registered_name=$2 WHERE id=$1", [visitorId, cleanName]);
+    await client.query("COMMIT");
+    res.json({ ok: true, name: cleanName, special: isTonyaName(cleanName) });
+  } catch (e) {
+    await client.query("ROLLBACK");
+    console.error(e);
+    res.status(500).json({ error: "Не удалось зарегистрироваться. Попробуй ещё раз." });
+  } finally { client.release(); }
+});
+
 app.post("/api/spin", async (req, res) => {
   const { visitorId } = req.body || {};
   if (!validVisitorId(visitorId)) return res.status(400).json({ error: "Не удалось определить участника. Обновите страницу." });
@@ -102,19 +148,21 @@ app.post("/api/spin", async (req, res) => {
     await client.query("INSERT INTO visitors(id) VALUES($1) ON CONFLICT(id) DO NOTHING", [visitorId]);
     const v = await client.query("SELECT * FROM visitors WHERE id=$1 FOR UPDATE", [visitorId]);
     const person = v.rows[0];
+    if (!person.registered_name) { await client.query("ROLLBACK"); return res.status(403).json({ error: "Сначала зарегистрируйся, указав своё имя." }); }
+    const special = isTonyaName(person.registered_name);
+    const maxSpins = special ? 1 : 3;
     if (person.claimed) { await client.query("ROLLBACK"); return res.status(409).json({ error: "Подарок уже выбран и подтверждён." }); }
-    if (person.spins >= 3) { await client.query("ROLLBACK"); return res.status(409).json({ error: "Попытки закончились. Выберите один из уже выпавших подарков или обновите страницу для помощи организатора." }); }
-    const picked = await client.query(
-      "SELECT id,title,description,price,emoji FROM gifts WHERE id NOT IN (SELECT gift_id FROM spin_history WHERE visitor_id=$1) ORDER BY random() LIMIT 1",
-      [visitorId]
-    );
+    if (person.spins >= maxSpins) { await client.query("ROLLBACK"); return res.status(409).json({ error: "Попытки закончились." }); }
+    const picked = special
+      ? await client.query("SELECT id,title,description,price,emoji FROM gifts WHERE title=$1 LIMIT 1", ["Винил советской эстрады"])
+      : await client.query("SELECT id,title,description,price,emoji FROM gifts WHERE title<>$1 AND id NOT IN (SELECT gift_id FROM spin_history WHERE visitor_id=$2) ORDER BY random() LIMIT 1", ["Винил советской эстрады", visitorId]);
     if (!picked.rows.length) { await client.query("ROLLBACK"); return res.status(409).json({ error: "Подарки закончились. Обратитесь к организатору." }); }
     const gift = picked.rows[0];
     await client.query("INSERT INTO spin_history(visitor_id,gift_id) VALUES($1,$2)", [visitorId, gift.id]);
     await client.query("UPDATE visitors SET spins=spins+1,current_gift_id=$2 WHERE id=$1", [visitorId, gift.id]);
     const updated = await client.query("SELECT spins FROM visitors WHERE id=$1", [visitorId]);
     await client.query("COMMIT");
-    res.json({ gift, spins: updated.rows[0].spins, remaining: 3 - updated.rows[0].spins });
+    res.json({ gift, spins: updated.rows[0].spins, remaining: maxSpins - updated.rows[0].spins, maxSpins });
   } catch (e) {
     await client.query("ROLLBACK");
     console.error(e);
@@ -123,18 +171,18 @@ app.post("/api/spin", async (req, res) => {
 });
 
 app.post("/api/claim", async (req, res) => {
-  const { visitorId, name } = req.body || {};
-  const cleanName = typeof name === "string" ? name.trim().slice(0, 60) : "";
-  if (!validVisitorId(visitorId) || cleanName.length < 2) return res.status(400).json({ error: "Укажите имя (не менее двух символов)." });
+  const { visitorId } = req.body || {};
+  if (!validVisitorId(visitorId)) return res.status(400).json({ error: "Не удалось определить участника." });
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     const v = await client.query("SELECT * FROM visitors WHERE id=$1 FOR UPDATE", [visitorId]);
-    if (!v.rows.length || !v.rows[0].current_gift_id) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Сначала покрутите рулетку." }); }
+    if (!v.rows.length || !v.rows[0].registered_name) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Сначала зарегистрируйся." }); }
+    if (!v.rows[0].current_gift_id) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Сначала покрути рулетку." }); }
     if (v.rows[0].claimed) { await client.query("ROLLBACK"); return res.status(409).json({ error: "Этот подарок уже подтверждён." }); }
     const result = await client.query(
       "INSERT INTO claims(visitor_id,relative_name,gift_id) VALUES($1,$2,$3) RETURNING id,created_at",
-      [visitorId, cleanName, v.rows[0].current_gift_id]
+      [visitorId, v.rows[0].registered_name, v.rows[0].current_gift_id]
     );
     await client.query("UPDATE visitors SET claimed=TRUE WHERE id=$1", [visitorId]);
     await client.query("COMMIT");
@@ -149,12 +197,12 @@ app.post("/api/claim", async (req, res) => {
 app.get("/api/status", async (req, res) => {
   const id = req.query.visitorId;
   if (!validVisitorId(id)) return res.json({ spins: 0, claimed: false, history: [] });
-  const v = await pool.query("SELECT spins,claimed,current_gift_id FROM visitors WHERE id=$1", [id]);
+  const v = await pool.query("SELECT spins,claimed,current_gift_id,registered_name FROM visitors WHERE id=$1", [id]);
   const history = await pool.query(
     "SELECT g.id,g.title,g.description,g.price,g.emoji FROM spin_history h JOIN gifts g ON g.id=h.gift_id WHERE h.visitor_id=$1 ORDER BY h.id",
     [id]
   );
-  res.json({ spins: v.rows[0]?.spins || 0, claimed: v.rows[0]?.claimed || false, history: history.rows });
+  res.json({ spins: v.rows[0]?.spins || 0, claimed: v.rows[0]?.claimed || false, registeredName: v.rows[0]?.registered_name || null, special: isTonyaName(v.rows[0]?.registered_name), maxSpins: isTonyaName(v.rows[0]?.registered_name) ? 1 : 3, history: history.rows });
 });
 
 app.get("/api/admin/claims", requireAdmin, async (_req, res) => {
