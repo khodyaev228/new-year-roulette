@@ -36,7 +36,7 @@ function showGift(gift) {
   $("giftTitle").textContent = gift.title;
   $("giftDescription").textContent = gift.description;
   $("giftPrice").textContent = "Ориентировочная стоимость — до " + Number(gift.price).toLocaleString("ru-RU") + " ₽";
-  $("history").textContent = spins > 1 ? "Это твой вариант №" + spins + ". Можно выбрать любой из уже выпавших подарков." : "Понравился сюрприз? Подтверди свой выбор ниже.";
+  $("history").textContent = spins > 1 ? "Это твой вариант №" + spins + ". Если хочется, можно попробовать ещё раз — всего доступно три попытки." : "Понравился сюрприз? Подтверди свой выбор ниже.";
   result.classList.remove("hidden", "is-claimed");
   $("claimSuccess").classList.add("hidden");
   $("claim").disabled = false;
