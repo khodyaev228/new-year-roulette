@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#10251e"><title>Новогодняя рулетка подарков</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="snow" aria-hidden="true"></div>
+  <header class="top"><div class="brand">✦ <span>Семейное новогоднее чудо</span> ✦</div><button id="adminOpen" class="admin-link">Для организатора</button></header>
+  <main>
+    <section class="hero">
+      <div class="eyebrow">✧ ПРАЗДНИК УЖЕ БЛИЗКО ✧</div>
+      <h1>Новогодняя<br><em>рулетка подарков</em></h1>
+      <p class="lead">Немного волшебства, щепотка удачи — и сюрприз уже летит к тебе!</p>
+      <div class="ornament">❄　✦　❄</div>
+      <div class="wheel-wrap">
+        <div class="pointer">▼</div>
+        <div id="wheel" class="wheel"><div class="wheel-center">🎁</div></div>
+        <div class="wheel-glow"></div>
+      </div>
+      <div id="attempts" class="attempts">У тебя есть 3 попытки</div>
+      <button id="spin" class="primary">Крутить рулетку <span>✦</span></button>
+      <p class="tiny">Каждое вращение — новый шанс на приятный сюрприз</p>
+    </section>
+    <section id="result" class="result hidden" aria-live="polite">
+      <div class="gift-burst">✧　🎊　✧</div><div class="result-kicker">ТВОЙ НОВОГОДНИЙ СЮРПРИЗ</div>
+      <div id="giftEmoji" class="gift-emoji">🎁</div><h2 id="giftTitle">Твой подарок!</h2>
+      <p id="giftDescription"></p><div id="giftPrice" class="gift-price"></div>
+      <div id="history" class="history"></div>
+      <div class="claim-box"><label for="relativeName">Как тебя зовут?</label><input id="relativeName" maxlength="60" placeholder="Например, мама Оля" autocomplete="name"><button id="claim" class="primary">Забираю этот подарок 🎁</button><p class="tiny">После подтверждения выбор попадёт организатору.</p></div>
+      <button id="again" class="secondary">Попробовать ещё раз</button>
+      <div id="claimSuccess" class="success hidden">✨ Ура! Твой выбор сохранён. С наступающим Новым годом!</div>
+    </section>
+    <footer>Сделано с любовью и новогодним настроением <span>♥</span></footer>
+  </main>
+  <div id="adminModal" class="modal hidden">
+    <div class="modal-card"><button id="adminClose" class="close">×</button><div class="eyebrow">СЕКРЕТНАЯ КОМНАТА</div><h2>Панель организатора</h2>
+      <div id="adminLogin"><label for="adminPassword">Пароль администратора</label><input id="adminPassword" type="password" placeholder="Введи пароль"><button id="adminEnter" class="primary">Войти</button><p id="adminError" class="error"></p></div>
+      <div id="adminData" class="hidden"><div class="stats"><div><b id="statVisitors">0</b><span>участников</span></div><div><b id="statClaims">0</b><span>подарков выбрано</span></div><div><b id="statTotal">0 ₽</b><span>общая сумма</span></div></div><div class="table-wrap"><table><thead><tr><th>Кто</th><th>Подарок</th><th>Цена</th><th>Когда</th></tr></thead><tbody id="claimsBody"></tbody></table></div><button id="adminLogout" class="secondary">Выйти</button></div>
+    </div>
+  </div>
+  <script src="/app.js"></script>
+</body></html>
