@@ -105,7 +105,7 @@ function isTonyaName(name) {
 
 app.post("/api/register", async (req, res) => {
   const { visitorId, name } = req.body || {};
-  const cleanName = typeof name === "string" ? name.trim().replace(/\\s+/g, " ").slice(0, 60) : "";
+  const cleanName = typeof name === "string" ? name.trim().slice(0, 60) : "";
   if (!validVisitorId(visitorId) || cleanName.length < 2) {
     return res.status(400).json({ error: "Укажи имя (не менее двух символов)." });
   }
