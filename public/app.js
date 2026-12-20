@@ -8,9 +8,10 @@ const getVisitorId = () => {
   return id;
 };
 const visitorId = getVisitorId();
-let currentGift = null;
 let adminToken = "";
 let spins = 0;
+let maxSpins = 3;
+let registeredName = "";
 const wheel = $("wheel");
 const spinButton = $("spin");
 const result = $("result");
@@ -25,28 +26,43 @@ async function api(url, options = {}) {
   return data;
 }
 function updateAttempts() {
-  const left = Math.max(0, 3 - spins);
-  $("attempts").textContent = left ? "Осталось попыток: " + left + " из 3" : "Все три попытки использованы";
+  const left = Math.max(0, maxSpins - spins);
+  $("attempts").textContent = left
+    ? "Осталось попыток: " + left + " из " + maxSpins
+    : "Все попытки использованы";
   spinButton.disabled = left === 0;
   spinButton.textContent = left ? "Крутить рулетку ✦" : "Попытки закончились";
 }
+function showRegistered(name, special) {
+  registeredName = name;
+  maxSpins = special ? 1 : 3;
+  $("registration").classList.add("hidden");
+  $("registeredNote").classList.remove("hidden");
+  $("registeredNote").textContent = "Участник: " + name + (special ? " · для тебя приготовлен особенный сюрприз 💿" : " · регистрация прошла успешно");
+  spinButton.classList.remove("hidden");
+  updateAttempts();
+}
 function showGift(gift) {
-  currentGift = gift;
   $("giftEmoji").textContent = gift.emoji;
   $("giftTitle").textContent = gift.title;
   $("giftDescription").textContent = gift.description;
   $("giftPrice").textContent = "Ориентировочная стоимость — до " + Number(gift.price).toLocaleString("ru-RU") + " ₽";
-  $("history").textContent = spins > 1 ? "Это твой вариант №" + spins + ". Если хочется, можно попробовать ещё раз — всего доступно три попытки." : "Понравился сюрприз? Подтверди свой выбор ниже.";
+  $("history").textContent = maxSpins === 1
+    ? "Для тебя подготовлен один особенный подарок."
+    : spins > 1 ? "Это твой вариант №" + spins + ". Можно попробовать ещё раз — всего доступно три попытки."
+    : "Понравился сюрприз? Подтверди свой выбор ниже.";
   result.classList.remove("hidden", "is-claimed");
   $("claimSuccess").classList.add("hidden");
   $("claim").disabled = false;
   $("claim").textContent = "Забираю этот подарок 🎁";
-  $("again").classList.toggle("hidden", spins >= 3);
+  $("again").classList.toggle("hidden", spins >= maxSpins);
 }
 async function restore() {
   try {
     const status = await api("/api/status?visitorId=" + encodeURIComponent(visitorId));
     spins = status.spins;
+    maxSpins = status.maxSpins || 3;
+    if (status.registeredName) showRegistered(status.registeredName, status.special);
     updateAttempts();
     if (status.history.length) showGift(status.history[status.history.length - 1]);
     if (status.claimed) {
@@ -56,12 +72,34 @@ async function restore() {
     }
   } catch (e) { console.error(e); }
 }
+$("registerButton").addEventListener("click", async () => {
+  const name = $("registerName").value.trim();
+  if (name.length < 2) {
+    $("registerName").focus();
+    $("registerError").textContent = "Введи имя (не менее двух символов).";
+    return;
+  }
+  $("registerButton").disabled = true;
+  $("registerError").textContent = "";
+  try {
+    const data = await api("/api/register", {
+      method: "POST",
+      body: JSON.stringify({ visitorId, name })
+    });
+    showRegistered(data.name, data.special);
+  } catch (e) {
+    $("registerError").textContent = e.message;
+  } finally {
+    $("registerButton").disabled = false;
+  }
+});
 spinButton.addEventListener("click", async () => {
   spinButton.disabled = true;
   spinButton.textContent = "Колесо выбирает...";
   try {
     const data = await api("/api/spin", { method: "POST", body: JSON.stringify({ visitorId }) });
     spins = data.spins;
+    maxSpins = data.maxSpins || maxSpins;
     const turns = 5 + Math.floor(Math.random() * 4);
     wheel.style.transform = "rotate(" + (turns * 360 + Math.floor(Math.random() * 360)) + "deg)";
     setTimeout(() => {
@@ -81,14 +119,12 @@ $("again").addEventListener("click", () => {
   window.scrollTo({ top: 0, behavior: "smooth" });
 });
 $("claim").addEventListener("click", async () => {
-  const name = $("relativeName").value.trim();
-  if (name.length < 2) { $("relativeName").focus(); alert("Напиши, пожалуйста, как тебя зовут."); return; }
   $("claim").disabled = true;
   try {
-    await api("/api/claim", { method: "POST", body: JSON.stringify({ visitorId, name }) });
+    await api("/api/claim", { method: "POST", body: JSON.stringify({ visitorId }) });
     result.classList.add("is-claimed");
     $("claimSuccess").classList.remove("hidden");
-    $("claimSuccess").textContent = "✨ Спасибо, " + name + "! Твой выбор сохранён. С наступающим Новым годом!";
+    $("claimSuccess").textContent = "✨ Спасибо, " + registeredName + "! Твой выбор сохранён. С наступающим Новым годом!";
   } catch (e) {
     $("claim").disabled = false;
     alert(e.message);
