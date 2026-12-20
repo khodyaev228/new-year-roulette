@@ -79,7 +79,7 @@ function validVisitorId(id) {
   return typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
 }
 function requireAdmin(req, res, next) {
-  const token = (req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+  const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
   if (!ADMIN_PASSWORD || token !== ADMIN_PASSWORD) return res.status(401).json({ error: "Неверный пароль администратора" });
   next();
 }
