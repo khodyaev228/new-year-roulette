@@ -38,7 +38,7 @@ const initialGifts = [
 ];
 
 async function init() {
-  await pool.query(\`
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS gifts (
       id SERIAL PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL,
       price INTEGER NOT NULL CHECK (price <= 1500), emoji TEXT NOT NULL
@@ -57,7 +57,7 @@ async function init() {
       relative_name TEXT NOT NULL, gift_id INTEGER NOT NULL REFERENCES gifts(id),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-  \`);
+  `);
   const count = await pool.query("SELECT COUNT(*)::int AS n FROM gifts");
   if (count.rows[0].n === 0) {
     for (const gift of initialGifts) {
@@ -145,19 +145,19 @@ app.get("/api/status", async (req, res) => {
 });
 
 app.get("/api/admin/claims", requireAdmin, async (_req, res) => {
-  const result = await pool.query(\`
+  const result = await pool.query(`
     SELECT c.id,c.relative_name,c.created_at,g.title,g.price,g.emoji
     FROM claims c JOIN gifts g ON g.id=c.gift_id ORDER BY c.created_at DESC
-  \`);
+  `);
   res.json(result.rows);
 });
 
 app.get("/api/admin/stats", requireAdmin, async (_req, res) => {
-  const result = await pool.query(\`
+  const result = await pool.query(`
     SELECT (SELECT COUNT(*) FROM visitors)::int AS visitors,
            (SELECT COUNT(*) FROM claims)::int AS claims,
            (SELECT COALESCE(SUM(g.price),0) FROM claims c JOIN gifts g ON g.id=c.gift_id)::int AS total
-  \`);
+  `);
   res.json(result.rows[0]);
 });
 
